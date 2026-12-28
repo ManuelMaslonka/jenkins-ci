@@ -1,0 +1,33 @@
+<idea-plugin>
+    <id>com.maslonka.jenkins-ci</id>
+    <name>Pipeline Desk for Jenkins</name>
+    <version>1.0.0</version>
+    <vendor>Maslonka</vendor>
+    <description><![CDATA[
+        <p>Work with a Jenkins® server without leaving your JetBrains IDE.</p>
+        <ul>
+            <li>Browse views, folders, jobs and branches, and start jobs with their parameters.</li>
+            <li>Compare the last builds stage by stage in the Stage View, with average times.</li>
+            <li>See the stages and steps of a pipeline on a timeline, also while it runs.</li>
+            <li>Read the log of a build, a stage or a single step, and follow a running one.</li>
+            <li>Answer pipelines that wait for input.</li>
+            <li>Look at failed tests, and open or download reports and artifacts.</li>
+            <li>Open any other Jenkins page in a tab, already logged in.</li>
+        </ul>
+        <p>Log in with your Jenkins user name and an API token, which is kept in the password store of the IDE. The stages,
+        the timeline and the inputs need the Jenkins plugin <em>Pipeline: Stage View</em> on the server.</p>
+        <p>This is an independent project, not affiliated with or endorsed by the Jenkins project.
+        Jenkins® is a registered trademark of LF Charities Inc.</p>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.jcef</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Pipeline Desk for Jenkins" anchor="bottom" canCloseContents="true" icon="/icons/jenkinsCi.svg"
+                    factoryClass="com.maslonka.jenkins.JenkinsToolWindowFactory"/>
+        <applicationConfigurable id="com.maslonka.jenkins-ci" parentId="tools" displayName="Pipeline Desk for Jenkins"
+                                 instance="com.maslonka.jenkins.JenkinsConfigurable"/>
+        <notificationGroup id="Pipeline Desk for Jenkins" displayType="BALLOON"/>
+    </extensions>
+</idea-plugin>
