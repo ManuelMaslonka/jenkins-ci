@@ -1,10 +1,11 @@
 <idea-plugin>
     <id>com.maslonka.jenkins-ci</id>
     <name>Pipeline Desk for Jenkins</name>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
     <vendor>Maslonka</vendor>
     <description><![CDATA[
-        <p>Work with a Jenkins® server without leaving your JetBrains IDE.</p>
+        <p>Browse jobs, start builds and read pipeline logs without leaving your JetBrains IDE.
+        Works with your Jenkins® server.</p>
         <ul>
             <li>Browse views, folders, jobs and branches, and start jobs with their parameters.</li>
             <li>Compare the last builds stage by stage in the Stage View, with average times.</li>
@@ -19,6 +20,12 @@
         <p>This is an independent project, not affiliated with or endorsed by the Jenkins project.
         Jenkins® is a registered trademark of LF Charities Inc.</p>
     ]]></description>
+    <change-notes><![CDATA[
+        <ul>
+            <li>The tool window connects again when it was hidden while it was connecting. It used to stay at “Connecting…”.</li>
+            <li>Error messages are no longer cut off in a narrow list.</li>
+        </ul>
+    ]]></change-notes>
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.jcef</depends>

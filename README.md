@@ -59,8 +59,10 @@ The repository needs the branches `develop` and `master`.
    [docs/marketplace.md](docs/marketplace.md).
 2. For later versions, add a [Marketplace token](https://plugins.jetbrains.com/author/me/tokens) to the repository as the
    GitHub Actions secret `JETBRAINS_MARKETPLACE_TOKEN`.
-3. Run **Actions | Release Pipeline Desk for Jenkins** and choose `patch`, `minor` or `major`. It merges `develop` into `master`,
-   raises the version in `plugin.xml`, tests that commit, tags it and sends the ZIP to Marketplace, where JetBrains reviews it.
+3. Describe the changes in `<change-notes>` of `plugin.xml`; Marketplace shows them as *What's New*.
+4. Run **Actions | Release Pipeline Desk for Jenkins** and choose `patch`, `minor` or `major`, or `current` to
+   keep the version that is already in `plugin.xml`. It merges `develop` into `master`,
+   sets the version in `plugin.xml`, tests that commit, tags it and sends the ZIP to Marketplace, where JetBrains reviews it.
 
 Never change the plugin ID `com.maslonka.jenkins-ci` after the first upload: Marketplace finds the plugin by it.
 

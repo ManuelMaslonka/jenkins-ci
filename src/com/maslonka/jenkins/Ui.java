@@ -19,6 +19,7 @@ import com.intellij.ui.DoubleClickListener;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentManager;
 import com.intellij.ui.jcef.JBCefApp;
+import com.intellij.util.ui.StatusText;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.Icon;
@@ -103,6 +104,14 @@ final class Ui {
     /** {@code 850 ms}, {@code 12 s}, {@code 3 m 38 s}. */
     static String duration(long millis) {
         return millis < 1000 ? Math.max(0, millis) + " ms" : StringUtil.formatDuration(millis / 1000 * 1000);
+    }
+
+    /** Shows {@code text} in an empty list. Such a text does not wrap by itself, so a narrow list would cut it off. */
+    static StatusText message(StatusText target, String text) {
+        String[] lines = text.replaceAll("(.{1,32})(\\s+|$)", "$1\n").split("\n");
+        target.setText(lines[0]);
+        for (int i = 1; i < lines.length; i++) target.appendLine(lines[i]);
+        return target;
     }
 
     /** Text from the server for a label, which breaks long lines. */

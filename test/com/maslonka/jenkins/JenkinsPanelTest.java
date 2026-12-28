@@ -13,6 +13,7 @@ import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
 import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.table.JBTable;
+import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
 import com.sun.net.httpserver.HttpServer;
 
@@ -130,7 +131,7 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
         });
         server.start();
         String url = "http://127.0.0.1:" + server.getAddress().getPort();
-        PlatformTestUtil.waitForFuture(ApplicationManager.getApplication().executeOnPooledThread(() -> JenkinsSettings.get().save(url, "me", "secret")));
+        save(url);
         panel = new JenkinsPanel(getProject());
         Disposer.register(getTestRootDisposable(), panel);
         panel.shown(true);
@@ -146,6 +147,10 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
         } finally {
             super.tearDown();
         }
+    }
+
+    private static void save(String url) {
+        PlatformTestUtil.waitForFuture(ApplicationManager.getApplication().executeOnPooledThread(() -> JenkinsSettings.get().save(url, "me", "secret")));
     }
 
     private void waitFor(String what, BooleanSupplier condition) {
@@ -240,6 +245,22 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
         waitFor("one refresh", () -> System.currentTimeMillis() > until);
         assertEquals(6, table("Stages").getRowCount());
         assertEquals(2, table("Stages").getSelectedRow());
+    }
+
+    public void testConnectsAgainWhenItWasHiddenWhileConnecting() {
+        String url = JenkinsSettings.get().getState().url;
+        save("http://127.0.0.1:1");
+        JenkinsPanel other = new JenkinsPanel(getProject());
+        Disposer.register(getTestRootDisposable(), other);
+        other.shown(true);
+        waitFor("no connection", () -> other.jobs.getEmptyText().getText().startsWith("Cannot reach"));
+        assertTrue("the message fits a narrow list", other.jobs.getEmptyText().getPreferredSize().width < JBUI.scale(290));
+
+        save(url);
+        ApplicationManager.getApplication().getMessageBus().syncPublisher(JenkinsSettings.Listener.TOPIC).changed();
+        other.shown(false);
+        other.shown(true);
+        waitFor("jobs", () -> other.jobs.getRowCount() == 2);
     }
 
     private void snapshot(String name) throws IOException {
