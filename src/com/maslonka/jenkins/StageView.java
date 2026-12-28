@@ -152,7 +152,7 @@ final class StageView {
     }
 
     void message(String text) {
-        cells.getEmptyText().setText(text);
+        Ui.message(cells.getEmptyText(), text);
     }
 
     /** Builds that did not get to a stage are left out. */

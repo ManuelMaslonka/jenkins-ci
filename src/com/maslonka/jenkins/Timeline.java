@@ -136,7 +136,7 @@ final class Timeline {
     }
 
     void message(String text) {
-        table.getEmptyText().setText(text);
+        Ui.message(table.getEmptyText(), text);
     }
 
     private void toggle(Stage stage, boolean expand) {

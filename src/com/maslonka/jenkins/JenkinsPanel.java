@@ -78,6 +78,8 @@ final class JenkinsPanel extends SimpleToolWindowPanel implements Disposable {
     private JenkinsClient client;
     private boolean updating;
     private boolean visible;
+    /** Whether the views of the current server are loaded. */
+    private boolean connected;
     private String shownJob;
     private int count = PAGE;
     /** A build to select once the list contains it. */
@@ -191,15 +193,18 @@ final class JenkinsPanel extends SimpleToolWindowPanel implements Disposable {
     /** Nothing is asked from the server while the tool window is hidden. */
     void shown(boolean now) {
         visible = now;
-        if (now) {
-            pollJobs();
-        } else if (client != null) {
+        if (!now) {
             jobPolling.cancel();
             buildPolling.cancel();
+        } else if (connected) {
+            pollJobs();
+        } else {
+            connect();
         }
     }
 
     private void connect() {
+        connected = false;
         buildPolling.cancel();
         jobs.getEmptyText().setText("Connecting…");
         jobPolling.load(settings::client, found -> {
@@ -224,6 +229,7 @@ final class JenkinsPanel extends SimpleToolWindowPanel implements Disposable {
             found.forEach(views::addItem);
             views.setSelectedItem(found.contains(saved) || found.isEmpty() ? saved : found.getFirst());
             updating = false;
+            connected = true;
             pollJobs();
         }, this::failure);
     }
@@ -318,7 +324,7 @@ final class JenkinsPanel extends SimpleToolWindowPanel implements Disposable {
             boolean active = found.stream().anyMatch(it -> it.status().active());
             buildPolling.after(active ? 4_000 : 20_000, () -> loadBuilds(client, path, count));
         }, e -> {
-            builds.getEmptyText().setText(e.getMessage());
+            Ui.message(builds.getEmptyText(), e.getMessage());
             buildPolling.after(20_000, () -> loadBuilds(client, path, count));
         });
     }
@@ -380,7 +386,7 @@ final class JenkinsPanel extends SimpleToolWindowPanel implements Disposable {
     }
 
     private void failure(JenkinsException e) {
-        jobs.getEmptyText().setText(e.getMessage())
+        Ui.message(jobs.getEmptyText(), e.getMessage())
             .appendLine("Try again", SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES, event -> connect())
             .appendLine("Settings", SimpleTextAttributes.LINK_PLAIN_ATTRIBUTES, event -> Ui.configure(project));
     }

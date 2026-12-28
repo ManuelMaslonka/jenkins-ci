@@ -220,7 +220,7 @@ final class BuildPanel extends BorderLayoutPanel {
                 showDetails();
                 if (tabs.getSelectedIndex() == TESTS) loadTests();
             }, e -> {
-                if (details == null) tests.getEmptyText().setText(e.getMessage());
+                if (details == null) Ui.message(tests.getEmptyText(), e.getMessage());
             });
         }
     }
@@ -357,7 +357,7 @@ final class BuildPanel extends BorderLayoutPanel {
             testModel.clear();
             failed.forEach(testModel::addElement);
             testsOf = complete ? ref : null;
-        }, e -> tests.getEmptyText().setText(e.getMessage()));
+        }, e -> Ui.message(tests.getEmptyText(), e.getMessage()));
     }
 
     private void showSelectedLog() {
