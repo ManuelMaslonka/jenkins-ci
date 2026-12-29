@@ -29,6 +29,7 @@ final class JenkinsJson {
     private JenkinsJson() {}
 
     static List<JobItem> jobs(JsonObject json) {
+        boolean branches = multibranch(json);
         return objects(json, "jobs").stream().map(job -> {
             String name = text(job, "name");
             String path = string(job, "fullName");
@@ -36,10 +37,23 @@ final class JenkinsJson {
             return new JobItem(
                 path == null ? name : path,
                 Urls.label(name),
+                branches ? Kind.BRANCH : kind(name, job),
                 job.has("jobs") ? jobs(job) : null,
                 last == null ? null : new JobItem.LastBuild((int) number(last, "number"), buildStatus(last), number(last, "timestamp"))
             );
         }).toList();
+    }
+
+    private static boolean multibranch(JsonObject json) {
+        String type = string(json, "_class");
+        return type != null && type.contains("MultiBranch");
+    }
+
+    /** A multibranch project whose name does not say more builds the branches of a repository. */
+    private static Kind kind(String name, JsonObject job) {
+        Kind kind = Kind.of(name);
+        if (kind != Kind.OTHER || !job.has("jobs")) return kind;
+        return multibranch(job) ? Kind.BUILD : Kind.FOLDER;
     }
 
     /** Jenkins may set the result while the build still runs. */

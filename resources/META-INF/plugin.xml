@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.maslonka.jenkins-ci</id>
     <name>Pipeline Desk for Jenkins</name>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
     <vendor>Maslonka</vendor>
     <description><![CDATA[
         <p>Browse jobs, start builds and read pipeline logs without leaving your JetBrains IDE.
@@ -23,11 +23,8 @@
     ]]></description>
     <change-notes><![CDATA[
         <ul>
-            <li>New design, the same as in Pipeline Desk for GitHub: a toolbar with names, jobs, the history and the selected build next to each other. A button switches between the two plugins.</li>
-            <li>New: the end of the log below the timeline, a tab with the log, and filters by branch and status.</li>
-            <li>New: a graph shows which stages of a build ran one after another and which at the same time.</li>
-            <li>New: find a job by its name.</li>
-            <li>The Stage View is in the tab Stages and the view is chosen in the menu next to Jobs. In the Stage View the stages that went well are quieter, so problems stand out.</li>
+            <li>New: jobs are grouped by what they are for (build, deploy, release, tests), each group with its own icon. The group is read from the name of the job.</li>
+            <li>Branches of a multibranch project have a branch icon, so they are not mistaken for jobs.</li>
         </ul>
     ]]></change-notes>
 

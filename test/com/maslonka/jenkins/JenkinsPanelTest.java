@@ -166,8 +166,9 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
     }
 
     private void openJob() {
-        waitFor("jobs", () -> panel.jobs.getRowCount() == 2);
-        panel.jobs.setSelectionRow(0);
+        // Each of the two has a heading above it.
+        waitFor("jobs", () -> panel.jobs.getRowCount() == 4);
+        panel.jobs.setSelectionRow(3);
         waitFor("builds", () -> table("Builds").getRowCount() == 4);
         assertEquals("the newest build is selected", 0, table("Builds").getSelectedRow());
     }
@@ -255,15 +256,30 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
     public void testTheSearchHidesOtherJobsButNotTheSelectedOne() {
         openJob();
         panel.search.setText("FEATURE");
-        assertEquals("the folder is open, the selected job stays", 3, panel.jobs.getRowCount());
+        assertEquals("the folder is open, the selected job stays", 5, panel.jobs.getRowCount());
         assertEquals(4, table("Builds").getRowCount());
         panel.jobs.setSelectionRow(2);
         panel.search.setText("feature ");
-        assertEquals(2, panel.jobs.getRowCount());
+        assertEquals(3, panel.jobs.getRowCount());
         // As a notification does it.
         getProject().getMessageBus().syncPublisher(JenkinsProject.Selection.TOPIC).select(new BuildRef("deploy", 7));
         waitFor("the build", () -> table("Builds").getRowCount() == 4 && table("Builds").getSelectedRow() == 1);
         assertEquals("", panel.search.getText());
+    }
+
+    public void testAClosedHeadingStaysClosedOverARefresh() {
+        openJob();
+        panel.jobs.collapseRow(0);
+        assertEquals(3, panel.jobs.getRowCount());
+        panel.search.setText("deploy");
+        assertEquals("only the heading of what was found", 2, panel.jobs.getRowCount());
+        panel.search.setText("");
+        panel.jobs.collapseRow(0);
+        panel.shown(false);
+        panel.shown(true);
+        PlatformTestUtil.waitWithEventsDispatching("the refresh", () -> panel.jobs.getRowCount() == 3, 5);
+        panel.jobs.expandRow(0);
+        assertEquals(4, panel.jobs.getRowCount());
     }
 
     public void testTheLogOfAStageJumpsToItsSteps() throws IOException {
@@ -302,7 +318,7 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
         ApplicationManager.getApplication().getMessageBus().syncPublisher(JenkinsSettings.Listener.TOPIC).changed();
         other.shown(false);
         other.shown(true);
-        waitFor("jobs", () -> other.jobs.getRowCount() == 2);
+        waitFor("jobs", () -> other.jobs.getRowCount() == 4);
     }
 
     private void snapshot(String name) throws IOException {

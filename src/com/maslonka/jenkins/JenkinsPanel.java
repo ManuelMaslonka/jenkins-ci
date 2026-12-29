@@ -344,8 +344,8 @@ final class JenkinsPanel extends SimpleToolWindowPanel implements Disposable {
 
     private void showJobs(List<JobItem> found) {
         loadedJobs = found;
-        // Without folders there is nothing to open.
-        jobs.setShowsRootHandles(found.stream().anyMatch(it -> it.children() != null));
+        // Without folders and headings there is nothing to open.
+        jobs.setShowsRootHandles(hasHeadings() || found.stream().anyMatch(it -> it.children() != null));
         filterJobs();
     }
 
@@ -355,18 +355,41 @@ final class JenkinsPanel extends SimpleToolWindowPanel implements Disposable {
             if (StringUtil.containsIgnoreCase(it.name(), text)) return Stream.of(it);
             List<JobItem> below = it.children() == null ? List.of() : matching(it.children(), text, keep);
             if (below.isEmpty() && !it.path().equals(keep)) return Stream.empty();
-            return Stream.of(it.children() == null ? it : new JobItem(it.path(), it.name(), below, it.last()));
+            return Stream.of(it.children() == null ? it : new JobItem(it.path(), it.name(), it.kind(), below, it.last()));
         }).toList();
+    }
+
+    /** Jobs of one kind need no heading. */
+    private boolean hasHeadings() {
+        return loadedJobs.stream().map(JobItem::kind).distinct().count() > 1;
+    }
+
+    private static Kind headingOf(Object node) {
+        return node instanceof DefaultMutableTreeNode tree && tree.getUserObject() instanceof Kind kind ? kind : null;
     }
 
     private void filterJobs() {
         TreeState state = TreeState.createOn(jobs, jobRoot);
         String selected = jobPath();
         updating = true;
+        List<Kind> before = Collections.list(jobRoot.children()).stream().map(JenkinsPanel::headingOf).toList();
         jobRoot.removeAllChildren();
-        matching(loadedJobs, search.getText().trim(), selected).forEach(it -> jobRoot.add(node(it)));
+        List<JobItem> found = matching(loadedJobs, search.getText().trim(), selected);
+        if (hasHeadings()) {
+            for (Kind kind : Kind.values()) {
+                DefaultMutableTreeNode heading = new DefaultMutableTreeNode(kind);
+                found.stream().filter(it -> it.kind() == kind).forEach(it -> heading.add(node(it)));
+                if (heading.getChildCount() > 0) jobRoot.add(heading);
+            }
+        } else {
+            found.forEach(it -> jobRoot.add(node(it)));
+        }
         jobModel.reload();
         state.applyTo(jobs, jobRoot);
+        // A heading is open until somebody closes it.
+        for (TreeNode node : Collections.list(jobRoot.children())) {
+            if (headingOf(node) != null && !before.contains(headingOf(node))) jobs.expandPath(new TreePath(jobModel.getPathToRoot(node)));
+        }
         if (selected != null && !selected.equals(jobPath())) selectJob(selected);
         updating = false;
         if (wanted != null && !wanted.job().equals(jobPath())) selectJob(wanted.job());
@@ -566,19 +589,27 @@ final class JenkinsPanel extends SimpleToolWindowPanel implements Disposable {
     }
 
     private static final class JobRenderer extends ColoredTreeCellRenderer {
+        private static final SimpleTextAttributes HEADING = new SimpleTextAttributes(SimpleTextAttributes.STYLE_BOLD | SimpleTextAttributes.STYLE_SMALLER, Look.GRAY);
+
         @Override
         public void customizeCellRenderer(@NotNull JTree tree, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
+            Kind heading = headingOf(value);
+            if (heading != null) {
+                append(heading.text.toUpperCase(Locale.ROOT), HEADING);
+                append("  " + ((TreeNode) value).getChildCount(), SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES);
+                return;
+            }
             JobItem job = jobOf(value);
             if (job == null) return;
             JobItem.LastBuild last = job.last();
-            setIcon(AllIcons.Nodes.Folder);
+            setIcon(job.kind().icon());
             setIconTextGap(JBUI.scale(8));
             append(job.name());
             setToolTipText(last == null ? null : "Last build: #" + last.number() + ", " + last.status().text + ", " + DateFormatUtil.formatPrettyDateTime(last.started()));
         }
     }
 
-    /** Shows on the right how the last build of each job ended. */
+    /** Shows on the right how the last build of each job ended, and a line between the kinds of jobs. */
     private static final class JobTree extends Tree {
         JobTree(DefaultTreeModel model) {
             super(model);
@@ -593,7 +624,12 @@ final class JenkinsPanel extends SimpleToolWindowPanel implements Disposable {
             for (int row = Math.max(0, getClosestRowForLocation(shown.x, shown.y)); row < getRowCount(); row++) {
                 Rectangle bounds = getRowBounds(row);
                 if (bounds == null || bounds.y > shown.y + shown.height) return;
-                JobItem job = jobOf(getPathForRow(row).getLastPathComponent());
+                Object node = getPathForRow(row).getLastPathComponent();
+                if (row > 0 && headingOf(node) != null) {
+                    g.setColor(Look.LINE);
+                    g.fillRect(shown.x, bounds.y, shown.width, JBUI.scale(1));
+                }
+                JobItem job = jobOf(node);
                 if (job == null || job.children() != null || job.last() == null) continue;
                 Icon icon = job.last().status().icon();
                 int x = shown.x + shown.width - icon.getIconWidth() - JBUI.scale(22);

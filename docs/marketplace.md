@@ -29,5 +29,5 @@ The name, the version and the description are read from `resources/META-INF/plug
 
 Taken in a separate IntelliJ IDEA with made-up jobs. Job names, addresses and people from a real server must not be visible.
 
-[Stage View](images/stage-view.png), [log of a stage](images/stage-log.png), [Timeline](images/timeline.png),
-[Files](images/files.png), [Stage View, light theme](images/stage-view-light.png)
+[Timeline](images/timeline.png), [Stage View](images/stage-view.png), [Graph](images/graph.png), [Logs](images/logs.png),
+[Timeline, light theme](images/timeline-light.png)
