@@ -1,6 +1,7 @@
 package com.maslonka.jenkins;
 
 import com.intellij.icons.AllIcons;
+import com.intellij.ide.BrowserUtil;
 import com.intellij.ide.actions.RevealFileAction;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.actionSystem.AnAction;
@@ -13,6 +14,7 @@ import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.MessageDialogBuilder;
 import com.intellij.openapi.ui.VerticalFlowLayout;
+import com.intellij.openapi.util.Disposer;
 import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.openapi.vfs.VirtualFileWrapper;
 import com.intellij.ui.ColoredListCellRenderer;
@@ -23,10 +25,10 @@ import com.intellij.ui.ScrollPaneFactory;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
-import com.intellij.ui.components.JBTabbedPane;
+import com.intellij.ui.components.JBPanelWithEmptyText;
 import com.intellij.ui.components.JBTextArea;
+import com.intellij.util.text.DateFormatUtil;
 import com.intellij.util.ui.JBUI;
-import com.intellij.util.ui.UIUtil;
 import com.intellij.util.ui.components.BorderLayoutPanel;
 import org.jetbrains.annotations.NotNull;
 
@@ -39,18 +41,24 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-/** The last builds of the job stage by stage, and everything about the selected one: timeline, failed tests, files and what it was started with. */
+/** The last builds of the job stage by stage, and everything about the selected one: timeline, graph, log, failed tests, files and what it was started with. */
 final class BuildPanel extends BorderLayoutPanel {
-    private static final int STAGES = 0;
-    private static final int TESTS = 2;
-    private static final int FILES = 3;
+    static final int TIMELINE = 0;
+    static final int STAGES = 1;
+    static final int LOGS = 2;
+    static final int ARTIFACTS = 3;
+    static final int GRAPH = 4;
+    static final int TESTS = 5;
+    static final int INFO = 6;
+    /** Enough for the last lines of a log. */
+    private static final int LOG_END = 8_000;
     private static final Set<String> VIEWABLE =
         Set.of("html", "htm", "txt", "log", "json", "xml", "yml", "yaml", "md", "csv", "pdf", "png", "jpg", "jpeg", "svg", "gif");
 
@@ -58,12 +66,27 @@ final class BuildPanel extends BorderLayoutPanel {
 
     private final Project project;
     private final JenkinsProject service;
-    private final JBLabel title = new JBLabel();
-    private final JBLabel summary = new JBLabel();
+    private final JBLabel status = Headline.fact(null);
+    private final JBLabel branch = Headline.fact(AllIcons.Vcs.Branch);
+    private final JBLabel started = Headline.fact(AllIcons.Vcs.History);
+    private final JBLabel cause = Headline.fact(null);
+    private final JBLabel description = Headline.fact(null);
+    private final Headline headline = new Headline(() -> BrowserUtil.browse(this.client.url + this.build.ref().url() + "/"), status, branch, started, cause, description);
+    private final Cards cards = new Cards("Duration", "Stages", "Result");
     private final JPanel inputs = new JPanel(new VerticalFlowLayout(0, 0));
-    private final JBTabbedPane tabs = new JBTabbedPane();
+    private final FlatTabs tabs = new FlatTabs();
     private final StageView stageView;
     private final Timeline timeline = new Timeline(this::loadSteps);
+    final LogTail tail = new LogTail(() -> {
+        if (this.build != null) showLog(this.build.ref(), null);
+    });
+    private final BorderLayoutPanel logs = new BorderLayoutPanel();
+    private LogPanel log;
+    /** What the log belongs to. */
+    private String logOf;
+    private final PipelineGraph graph = new PipelineGraph(this::openStage);
+    /** What the graph shows. */
+    private List<Stage> stages = List.of();
     private final DefaultListModel<FailedTest> testModel = new DefaultListModel<>();
     private final JBList<FailedTest> tests = new JBList<>(testModel);
     private final JBTextArea testMessage = new JBTextArea();
@@ -75,6 +98,7 @@ final class BuildPanel extends BorderLayoutPanel {
     private final Loader progress;
     private final Loader detailsLoad;
     private final Loader testLoad;
+    private final Loader tailLoad;
     private JenkinsClient client;
     private Build build;
     private BuildDetails details;
@@ -84,6 +108,7 @@ final class BuildPanel extends BorderLayoutPanel {
     /** Whether the stages and the details were loaded after the build ended, so that nothing changes any more. */
     private boolean finalStages;
     private boolean finalDetails;
+    private boolean finalTail;
     private BuildRef testsOf;
 
     /** {@code select} gets a build that was clicked in the Stage View. */
@@ -94,33 +119,41 @@ final class BuildPanel extends BorderLayoutPanel {
         progress = new Loader(project);
         detailsLoad = new Loader(project);
         testLoad = new Loader(project);
+        tailLoad = new Loader(project);
         stageView = new StageView(select, this::showLog);
-        title.setFont(JBUI.Fonts.label().asBold());
-        summary.setForeground(UIUtil.getContextHelpForeground());
         setMinimumSize(JBUI.size(200, 0));
 
-        tabs.addTab("Stage View", stageView.component);
         tabs.addTab("Timeline", timelineTab());
+        tabs.addTab("Stages", stageView.component);
+        tabs.addTab("Logs", logs);
+        tabs.addTab("Artifacts", fileTab());
+        tabs.addTab("Graph", ScrollPaneFactory.createScrollPane(graph, true));
         tabs.addTab("Tests", testTab());
-        tabs.addTab("Files", fileTab());
         tabs.addTab("Info", infoTab());
         tabs.addChangeListener(e -> {
             if (tabs.getSelectedIndex() == TESTS) loadTests();
             refreshRuns();
+            showTail();
+            if (tabs.getSelectedIndex() == LOGS) showLogTab(true);
         });
-        BorderLayoutPanel header = new BorderLayoutPanel(0, 4).addToTop(title).addToCenter(summary);
-        header.setBorder(JBUI.Borders.empty(8, 12));
-        addToTop(new BorderLayoutPanel().addToTop(header).addToCenter(inputs));
+        addToTop(new BorderLayoutPanel().addToTop(headline).addToCenter(cards).addToBottom(inputs));
         addToCenter(tabs);
         show(null, null);
     }
 
+    /** What is only nice to have leaves a low tool window to the timeline. */
+    @Override
+    public void doLayout() {
+        cards.setVisible(getHeight() >= JBUI.scale(260));
+        super.doLayout();
+    }
+
     private JComponent timelineTab() {
-        AnAction log = Ui.action("Show Log", AllIcons.Actions.ToggleVisibility, () -> timeline.selected() != null, this::showSelectedLog);
+        AnAction log = Ui.action("Logs", AllIcons.Debugger.Console, () -> timeline.selected() != null, this::showSelectedLog);
         log.registerCustomShortcutSet(CommonShortcuts.ENTER, timeline.table);
         PopupHandler.installPopupMenu(timeline.table, new DefaultActionGroup(log), Ui.ID);
         Ui.onDoubleClick(timeline.table, this::showSelectedLog);
-        return ScrollPaneFactory.createScrollPane(timeline.table, true);
+        return new TimelinePane(timeline.table, tail);
     }
 
     private JComponent testTab() {
@@ -182,7 +215,7 @@ final class BuildPanel extends BorderLayoutPanel {
     }
 
     private static JComponent withToolbar(JComponent content, AnAction... actions) {
-        return new BorderLayoutPanel().addToLeft(Ui.toolbar(content, new DefaultActionGroup(actions))).addToCenter(content);
+        return new BorderLayoutPanel().addToLeft(Ui.toolbar(content, false, new DefaultActionGroup(actions))).addToCenter(content);
     }
 
     /** Called again with a fresh {@code build} on every refresh of the list. Both are null when nothing is selected. */
@@ -195,23 +228,28 @@ final class BuildPanel extends BorderLayoutPanel {
         showJob(build == null ? null : build.ref().job(), sameServer);
         stageView.select(build == null ? null : build.ref());
         if (!same) forget();
+        showTail();
+        if (tabs.getSelectedIndex() == LOGS) showLogTab(!same);
         if (build == null || client == null) {
-            timeline.message("Select a build to see its stages");
+            showStages(List.of(), "Select a build to see its stages");
             return;
         }
         BuildRef ref = build.ref();
         boolean active = build.status().active();
         // A slow answer of the same build is worth waiting for, otherwise a slow server would never show anything.
         if (!finalStages && !progress.active()) {
-            if (!same) timeline.message("Loading stages…");
+            if (!same) showStages(List.of(), "Loading stages…");
             progress.load(() -> new Progress(client.stages(ref), active ? client.inputs(ref) : List.of()), found -> {
                 finalStages = !active;
                 timeline.show(this.build, found.stages());
-                timeline.message(active ? "No stages yet" : "This build has no stages. Its log is in the toolbar.");
+                showStages(found.stages(), active ? "No stages yet" : "This build has no stages. Its log is in the toolbar.");
                 // Steps are added while their stage runs.
                 timeline.expanded().stream().filter(it -> it.status().active()).forEach(this::loadSteps);
                 showInputs(found.inputs());
-            }, e -> timeline.message(e.getMessage()));
+            }, e -> {
+                // A short outage does not take away what is already there.
+                showStages(stages, e.getMessage());
+            });
         }
         if (!finalDetails && !detailsLoad.active()) {
             detailsLoad.load(() -> client.details(ref), found -> {
@@ -225,8 +263,41 @@ final class BuildPanel extends BorderLayoutPanel {
         }
     }
 
+    private void showStages(List<Stage> found, String empty) {
+        stages = found;
+        showCards();
+        timeline.message(empty);
+        graph.show(graph(found, System.currentTimeMillis()), empty);
+    }
+
+    /**
+     * Jenkins does not tell the order of the stages, only their times: a stage waited for all that had ended when it started.
+     * shortcut: a short parallel stage looks as if a later one next to it had waited for it; the plugin Pipeline Graph View knows the
+     * real order, ask that one when it matters.
+     */
+    static List<PipelineGraph.Node> graph(List<Stage> stages, long now) {
+        List<PipelineGraph.Node> nodes = new ArrayList<>();
+        for (int i = 0; i < stages.size(); i++) {
+            Stage stage = stages.get(i);
+            Set<String> after = new HashSet<>();
+            // The next stage can start a few milliseconds before the end of the last one is written down.
+            for (Stage before : stages.subList(0, i)) if (before.end(now) <= stage.started() + 100) after.add(before.id());
+            nodes.add(new PipelineGraph.Node(stage.id(), stage.name(), stage.status(),
+                stage.status() == Status.SKIPPED ? "" : Ui.duration(stage.working(now)), after));
+        }
+        return nodes;
+    }
+
+    private void openStage(String id) {
+        stages.stream().filter(it -> it.id().equals(id) && it.status() != Status.SKIPPED).findFirst().ifPresent(it -> showLog(build.ref(), it));
+    }
+
     private void forget() {
-        for (Loader loader : List.of(progress, detailsLoad, testLoad)) loader.cancel();
+        for (Loader loader : List.of(progress, detailsLoad, testLoad, tailLoad)) loader.cancel();
+        // The log of another build would go on loading.
+        closeLog();
+        finalTail = false;
+        tail.show("", build == null ? "" : "Loading…");
         finalStages = false;
         finalDetails = false;
         details = null;
@@ -269,19 +340,82 @@ final class BuildPanel extends BorderLayoutPanel {
 
     private void showHeader() {
         if (build == null) {
-            title.setIcon(null);
-            title.setText("");
-            summary.setText("");
+            headline.show(null, "", "", null);
+            for (JBLabel fact : List.of(status, branch, started, cause, description)) Headline.set(fact, "");
+            showCards();
             return;
         }
-        // The core API only knows that such a build runs.
-        Status status = shownInputs.isEmpty() ? build.status() : Status.WAITING;
-        title.setIcon(status.icon());
-        title.setText(Urls.label(build.ref().job()) + " " + build.name());
-        title.setToolTipText(StringUtil.escapeXmlEntities(title.getText()));
-        long time = build.status().active() ? System.currentTimeMillis() - build.started() : build.duration();
-        String description = build.description() == null ? "" : StringUtil.removeHtmlTags(build.description());
-        summary.setText(Stream.of(status.text, Ui.duration(time), build.cause(), description).filter(it -> !it.isEmpty()).collect(Collectors.joining(" · ")));
+        Status state = state();
+        headline.show(state.icon(), Urls.label(build.ref().job()), build.name(), Ui.html(Urls.label(build.ref().job()) + " " + build.name()));
+        Headline.set(status, state.text);
+        status.setForeground(state.color());
+        Headline.set(branch, build.branch());
+        Headline.set(started, Ui.when(build.started()));
+        started.setToolTipText(DateFormatUtil.formatDateTime(build.started()));
+        Headline.set(cause, build.cause());
+        String about = build.description() == null ? "" : StringUtil.removeHtmlTags(build.description());
+        Headline.set(description, StringUtil.shortenTextWithEllipsis(about, 60, 0));
+        description.setToolTipText(about.isEmpty() ? null : Ui.html(about));
+        showCards();
+    }
+
+    /** The core API only knows that a build that waits for input runs. */
+    private Status state() {
+        return shownInputs.isEmpty() ? build.status() : Status.WAITING;
+    }
+
+    private void showCards() {
+        cards.show(0, build == null ? "" : Ui.duration(build.time(System.currentTimeMillis())), null);
+        cards.show(1, stages.isEmpty() ? "" : stages.stream().filter(it -> !it.status().active() && it.status() != Status.SKIPPED).count() + " / " + stages.size(), null);
+        cards.show(2, build == null ? "" : state().text, build == null ? null : state().color());
+    }
+
+    /** Loads the last lines of the log, but only while somebody can see them. */
+    private void showTail() {
+        JenkinsClient client = this.client;
+        if (client == null || build == null || finalTail || tailLoad.active() || tabs.getSelectedIndex() != TIMELINE) return;
+        BuildRef ref = build.ref();
+        boolean active = build.status().active();
+        tailLoad.cancel();
+        // Somebody who walks through the history does not need the log of every build.
+        tailLoad.after(400, () -> tailLoad.load(() -> client.logEnd(ref, LOG_END), text -> {
+            finalTail = !active;
+            String shown = lines(text);
+            tail.show("", shown.isEmpty() ? active ? "No output yet" : "The log is empty" : shown);
+        }, e -> tail.show("", e.getMessage())));
+    }
+
+    /** Without the notes of Jenkins about its own steps. */
+    private static String lines(String log) {
+        String text = new LogRenderer().add(log, true).text().lines().filter(it -> !it.isBlank() && !it.startsWith("[Pipeline]")).collect(Collectors.joining("\n"));
+        return LogTail.last(text, text.length());
+    }
+
+    /** The log of the stage or step selected in the timeline, or of the whole build. It stays when only the state of the build changed. */
+    private void showLogTab(boolean choose) {
+        if (!choose && log != null) return;
+        if (client == null || build == null) {
+            closeLog();
+            logs.addToCenter(new JBPanelWithEmptyText().withEmptyText("Select a build to see its log"));
+        } else {
+            Timeline.Row row = timeline.selected();
+            String node = row == null ? null : row.stage().id();
+            boolean step = row != null && row.owner() != null;
+            String key = build.ref() + "/" + node + step;
+            if (log != null && key.equals(logOf)) return;
+            closeLog();
+            logOf = key;
+            log = logPanel(build.ref(), node, step);
+            logs.addToCenter(log);
+        }
+        logs.revalidate();
+        logs.repaint();
+    }
+
+    private void closeLog() {
+        logs.removeAll();
+        if (log != null) Disposer.dispose(log);
+        log = null;
     }
 
     private void showInputs(List<PendingInput> found) {
@@ -321,7 +455,7 @@ final class BuildPanel extends BorderLayoutPanel {
                 : "Loading failed tests…");
         List<BuildFile> found = details == null ? List.of() : details.files();
         long own = found.stream().filter(it -> it.kind() != BuildFile.Kind.PAGE).count();
-        tabs.setTitleAt(FILES, own == 0 ? "Files" : "Files (" + own + ")");
+        tabs.setTitleAt(ARTIFACTS, own == 0 ? "Artifacts" : "Artifacts (" + own + ")");
         if (!found.equals(Collections.list(fileModel.elements()))) {
             fileModel.clear();
             found.forEach(fileModel::addElement);
@@ -375,14 +509,21 @@ final class BuildPanel extends BorderLayoutPanel {
 
     /** {@code node} is a stage or a step, null means the whole build. */
     private void openLog(BuildRef ref, String node, String name, boolean step) {
+        Ui.openTab(project, path(ref, node) + "@log", node == null ? ref.toString() : name + " #" + ref.number(), () -> logPanel(ref, node, step));
+    }
+
+    private static String path(BuildRef ref, String node) {
+        return node == null ? ref.url() : ref.url() + "/execution/node/" + Urls.encode(node);
+    }
+
+    private LogPanel logPanel(BuildRef ref, String node, boolean step) {
         JenkinsClient client = this.client;
-        String path = node == null ? ref.url() : ref.url() + "/execution/node/" + Urls.encode(node);
-        String page = step ? path + "/log/" : ref.url() + "/console";
-        Ui.openTab(project, path + "@log", node == null ? ref.toString() : name + " #" + ref.number(), () -> new LogPanel(
+        String page = step ? path(ref, node) + "/log/" : ref.url() + "/console";
+        return new LogPanel(
             project,
             () -> node == null || step ? new BuildLog(client, ref, node) : new StageLog(client, ref, node),
             () -> Ui.openPage(project, client, page, ref.toString())
-        ));
+        );
     }
 
     private void openFile() {
@@ -423,6 +564,7 @@ final class BuildPanel extends BorderLayoutPanel {
     }
 
     void cancel() {
-        for (Loader loader : List.of(runs, progress, detailsLoad, testLoad)) loader.cancel();
+        for (Loader loader : List.of(runs, progress, detailsLoad, testLoad, tailLoad)) loader.cancel();
+        closeLog();
     }
 }

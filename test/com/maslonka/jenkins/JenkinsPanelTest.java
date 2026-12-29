@@ -11,7 +11,6 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.ui.EditorNotificationPanel;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
-import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
@@ -19,6 +18,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import javax.imageio.ImageIO;
 import javax.swing.JComponent;
+import javax.swing.JTextArea;
 import javax.swing.LookAndFeel;
 import javax.swing.UIManager;
 import java.awt.Component;
@@ -41,9 +41,6 @@ import java.util.function.BooleanSupplier;
 
 /** Drives the whole tool window against a small server. The pictures in build/snapshots show the result. */
 public class JenkinsPanelTest extends BasePlatformTestCase {
-    private static final int STAGE_VIEW = 0;
-    private static final int TIMELINE = 1;
-
     private final long start = System.currentTimeMillis() - 200_000;
     private final List<String> posts = new CopyOnWriteArrayList<>();
     private final ExecutorService threads = Executors.newFixedThreadPool(4);
@@ -108,6 +105,8 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
         answers.put("/job/deploy/8/", "<a href=\"/job/deploy/8/Playwright_20Report\" class=\"task-link\"><span class=\"task-link-text\">Playwright Report</span></a>");
         answers.put("/job/deploy/8/testReport/api/json", """
             {"suites":[{"cases":[{"className":"login.spec.ts","name":"logs in","status":"FAILED","errorDetails":"Timeout 30000ms exceeded"}]}]}""");
+        answers.put("/job/deploy/8/logText/progressiveText", "[Pipeline] sh\n+ ./deploy.sh at\n\n[Pipeline] input\nWaiting for Jana\n");
+        answers.put("/job/deploy/6/logText/progressiveText", "+ mvn -B verify\n[ERROR] There are test failures.\nFinished: FAILURE\n");
         return answers;
     }
 
@@ -162,8 +161,8 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
         return UIUtil.uiTraverser(panel).filter(JBTable.class).filter(it -> name.equals(it.getAccessibleContext().getAccessibleName())).first();
     }
 
-    private JBTabbedPane tabs() {
-        return UIUtil.findComponentOfType(panel, JBTabbedPane.class);
+    private FlatTabs tabs() {
+        return UIUtil.findComponentOfType(panel, FlatTabs.class);
     }
 
     private void openJob() {
@@ -188,17 +187,20 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
             List<EditorNotificationPanel> inputs = UIUtil.findComponentsOfType(panel, EditorNotificationPanel.class);
             return inputs.size() == 1 && "Deploy to AT?".equals(inputs.getFirst().getText());
         });
-        waitFor("details", () -> tabs().getTitleAt(2).equals("Tests (1 failed)") && tabs().getTitleAt(3).equals("Files (2)"));
-        tabs().setSelectedIndex(TIMELINE);
+        waitFor("details", () -> tabs().getTitleAt(BuildPanel.TESTS).equals("Tests (1 failed)") && tabs().getTitleAt(BuildPanel.ARTIFACTS).equals("Artifacts (2)"));
+        JTextArea tail = UIUtil.findComponentOfType(UIUtil.findComponentOfType(panel, LogTail.class), JTextArea.class);
+        waitFor("the end of the log", () -> tail.getText().equals("+ ./deploy.sh at\nWaiting for Jana"));
         openSteps();
         snapshot("timeline");
-        tabs().setSelectedIndex(2);
+        tabs().setSelectedIndex(BuildPanel.GRAPH);
+        snapshot("graph");
+        tabs().setSelectedIndex(BuildPanel.TESTS);
         waitFor("failed tests", () -> UIUtil.findComponentsOfType(tabs(), JBList.class).stream()
             .anyMatch(it -> it.getModel().getSize() == 1 && it.getModel().getElementAt(0) instanceof FailedTest));
         snapshot("tests");
-        tabs().setSelectedIndex(3);
+        tabs().setSelectedIndex(BuildPanel.ARTIFACTS);
         snapshot("files");
-        tabs().setSelectedIndex(4);
+        tabs().setSelectedIndex(BuildPanel.INFO);
         snapshot("info");
         // Only a person may start, answer or stop something.
         assertEmpty(posts);
@@ -206,7 +208,7 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
 
     public void testStageViewAndTheListOfBuildsSelectTheSameBuild() throws IOException {
         openJob();
-        assertEquals(STAGE_VIEW, tabs().getSelectedIndex());
+        tabs().setSelectedIndex(BuildPanel.STAGES);
         JBTable cells = table("Stages of the last builds");
         waitFor("stage view", () -> cells.getRowCount() == 4 && cells.getColumnCount() == 6);
         assertEquals(0, cells.getSelectedRow());
@@ -222,6 +224,46 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
         waitFor("one refresh", () -> System.currentTimeMillis() > until);
         assertEquals(2, cells.getSelectedRow());
         assertEquals("the selected stage stays too", 2, cells.getSelectedColumn());
+    }
+
+    public void testTheFiltersHideBuildsUntilOneOfThemIsAskedFor() {
+        openJob();
+        panel.statusFilter.value(Status.FAILED);
+        panel.filterBuilds();
+        assertEquals(1, table("Builds").getRowCount());
+        assertEquals("#6", table("Builds").getValueAt(0, 0));
+        panel.branchFilter.value("main");
+        panel.filterBuilds();
+        assertEquals("all are from develop", 0, table("Builds").getRowCount());
+        // As a notification does it.
+        getProject().getMessageBus().syncPublisher(JenkinsProject.Selection.TOPIC).select(new BuildRef("deploy", 7));
+        waitFor("the build", () -> table("Builds").getRowCount() == 4 && table("Builds").getSelectedRow() == 1);
+        assertNull(panel.statusFilter.value());
+    }
+
+    public void testTheLogTabFollowsTheSelection() throws IOException {
+        openJob();
+        table("Builds").setRowSelectionInterval(2, 2);
+        tabs().setSelectedIndex(BuildPanel.LOGS);
+        LogPanel log = UIUtil.findComponentOfType(tabs(), LogPanel.class);
+        waitFor("the log", () -> log.getContent() != null && EditorFactory.getInstance().getAllEditors()[0].getDocument().getText().contains("Finished: FAILURE"));
+        snapshot("logs");
+        table("Builds").setRowSelectionInterval(3, 3);
+        assertNotSame("another build, another log", log, UIUtil.findComponentOfType(tabs(), LogPanel.class));
+    }
+
+    public void testTheSearchHidesOtherJobsButNotTheSelectedOne() {
+        openJob();
+        panel.search.setText("FEATURE");
+        assertEquals("the folder is open, the selected job stays", 3, panel.jobs.getRowCount());
+        assertEquals(4, table("Builds").getRowCount());
+        panel.jobs.setSelectionRow(2);
+        panel.search.setText("feature ");
+        assertEquals(2, panel.jobs.getRowCount());
+        // As a notification does it.
+        getProject().getMessageBus().syncPublisher(JenkinsProject.Selection.TOPIC).select(new BuildRef("deploy", 7));
+        waitFor("the build", () -> table("Builds").getRowCount() == 4 && table("Builds").getSelectedRow() == 1);
+        assertEquals("", panel.search.getText());
     }
 
     public void testTheLogOfAStageJumpsToItsSteps() throws IOException {
@@ -271,7 +313,9 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
         // Tables add their header and renderers do their layout only once they are part of a window.
         List<JBTable> tables = UIUtil.findComponentsOfType(panel, JBTable.class);
         tables.forEach(JBTable::addNotify);
-        panel.setSize(1500, 420);
+        List<JBList> lists = UIUtil.findComponentsOfType(panel, JBList.class);
+        lists.forEach(JBList::addNotify);
+        panel.setSize(1290, 710);
         for (int i = 0; i < 3; i++) layout(panel);
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue();
         layout(panel);
@@ -281,6 +325,7 @@ public class JenkinsPanelTest extends BasePlatformTestCase {
         panel.paint(graphics);
         graphics.dispose();
         tables.forEach(JBTable::removeNotify);
+        lists.forEach(JBList::removeNotify);
         Path file = Path.of("build/snapshots/" + name + ".png");
         Files.createDirectories(file.getParent());
         ImageIO.write(image, "png", file.toFile());

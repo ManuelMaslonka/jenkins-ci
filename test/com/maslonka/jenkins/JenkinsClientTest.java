@@ -161,6 +161,15 @@ public class JenkinsClientTest {
     }
 
     @Test
+    public void readsOnlyTheEndOfALongLog() throws Exception {
+        answers.put("GET " + BASE + "/logText/progressiveText", new Answer(200, "half a line\nlast\n", Map.of("X-Text-Size", "5000000")));
+        assertEquals("last\n", client.logEnd(ref, 100));
+        assertEquals("start=4999900", requests.getLast().query());
+        answers.put("GET " + BASE + "/logText/progressiveText", new Answer(200, "first\nlast\n", Map.of("X-Text-Size", "11")));
+        assertEquals("a short one is complete", "first\nlast\n", client.logEnd(ref, 100));
+    }
+
+    @Test
     public void readsTheLastBuildsWithTheirStages() throws Exception {
         answers.put("GET /ci/job/app/job/feature%252Fx/wfapi/runs", new Answer(200, """
             [{"id":"7","name":"#7","status":"IN_PROGRESS","startTimeMillis":5,"durationMillis":90,"stages":[

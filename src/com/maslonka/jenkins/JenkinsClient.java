@@ -10,6 +10,7 @@ import com.intellij.util.net.JdkProxyProvider;
 import com.intellij.util.net.ssl.CertificateManager;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -165,6 +166,20 @@ final class JenkinsClient {
         HttpResponse<String> response = send(get(base + "/logText/progressiveText?start=" + start, TIMEOUT), HttpResponse.BodyHandlers.ofString());
         long next = response.headers().firstValueAsLong("X-Text-Size").orElse(start);
         return new LogPart(response.body(), next, response.headers().firstValue("X-More-Data").orElse("").equals("true"));
+    }
+
+    /** About the last {@code bytes} of the log of a build, from the start of a line. The whole log can have many megabytes. */
+    String logEnd(BuildRef ref, int bytes) throws JenkinsException {
+        HttpResponse<InputStream> whole = send(get(ref.url() + "/logText/progressiveText?start=0", TIMEOUT), HttpResponse.BodyHandlers.ofInputStream());
+        try {
+            // Only the header matters, closing it stops the transfer.
+            whole.body().close();
+        } catch (IOException ignored) {
+            // Nobody reads the rest.
+        }
+        long start = Math.max(0, whole.headers().firstValueAsLong("X-Text-Size").orElse(0) - bytes);
+        String text = log(ref, null, start).text();
+        return start == 0 ? text : text.substring(text.indexOf('\n') + 1);
     }
 
     List<Parameter> parameters(String job) throws JenkinsException {

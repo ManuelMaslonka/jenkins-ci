@@ -216,7 +216,8 @@ final class StageView {
 
     private static Color fill(Status status) {
         return switch (status) {
-            case SUCCESS -> JBUI.CurrentTheme.Banner.SUCCESS_BACKGROUND;
+            // Most stages go well. Without a colour of their own the other ones stand out.
+            case SUCCESS -> UIUtil.getPanelBackground();
             case UNSTABLE, WAITING -> JBUI.CurrentTheme.Banner.WARNING_BACKGROUND;
             case FAILED -> JBUI.CurrentTheme.Banner.ERROR_BACKGROUND;
             case RUNNING -> JBUI.CurrentTheme.Banner.INFO_BACKGROUND;
@@ -327,8 +328,7 @@ final class StageView {
         }
 
         private void text(Graphics2D paint, Status status, String time) {
-            // Success is what the colour already says, everything else gets its icon too.
-            Icon icon = status == Status.SUCCESS || status == Status.SKIPPED ? null : status.icon();
+            Icon icon = status == Status.SKIPPED ? null : status.icon();
             String waited = stage.paused() > 0 ? "waited " + Ui.duration(stage.paused()) : null;
             Font small = JBUI.Fonts.smallFont();
             FontMetrics metrics = getFontMetrics(getFont());

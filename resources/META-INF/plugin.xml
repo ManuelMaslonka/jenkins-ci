@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.maslonka.jenkins-ci</id>
     <name>Pipeline Desk for Jenkins</name>
-    <version>1.0.1</version>
+    <version>1.1.0</version>
     <vendor>Maslonka</vendor>
     <description><![CDATA[
         <p>Browse jobs, start builds and read pipeline logs without leaving your JetBrains IDE.
@@ -9,7 +9,8 @@
         <ul>
             <li>Browse views, folders, jobs and branches, and start jobs with their parameters.</li>
             <li>Compare the last builds stage by stage in the Stage View, with average times.</li>
-            <li>See the stages and steps of a pipeline on a timeline, also while it runs.</li>
+            <li>See the stages and steps of a pipeline on a timeline, also while it runs, and the stages as a graph.</li>
+            <li>Filter the history by branch and status, and see the end of the log right below the timeline.</li>
             <li>Read the log of a build, a stage or a single step, and follow a running one.</li>
             <li>Answer pipelines that wait for input.</li>
             <li>Look at failed tests, and open or download reports and artifacts.</li>
@@ -22,8 +23,11 @@
     ]]></description>
     <change-notes><![CDATA[
         <ul>
-            <li>The tool window connects again when it was hidden while it was connecting. It used to stay at “Connecting…”.</li>
-            <li>Error messages are no longer cut off in a narrow list.</li>
+            <li>New design, the same as in Pipeline Desk for GitHub: a toolbar with names, jobs, the history and the selected build next to each other. A button switches between the two plugins.</li>
+            <li>New: the end of the log below the timeline, a tab with the log, and filters by branch and status.</li>
+            <li>New: a graph shows which stages of a build ran one after another and which at the same time.</li>
+            <li>New: find a job by its name.</li>
+            <li>The Stage View is in the tab Stages and the view is chosen in the menu next to Jobs. In the Stage View the stages that went well are quieter, so problems stand out.</li>
         </ul>
     ]]></change-notes>
 

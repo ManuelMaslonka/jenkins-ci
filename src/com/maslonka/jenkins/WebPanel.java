@@ -47,7 +47,7 @@ final class WebPanel extends SimpleToolWindowPanel implements Disposable {
                 return true;
             }
         }, cef);
-        setToolbar(Ui.toolbar(this, new DefaultActionGroup(
+        setToolbar(Ui.toolbar(this, false, new DefaultActionGroup(
             Ui.action("Back", AllIcons.Actions.Back, cef::canGoBack, cef::goBack),
             Ui.action("Forward", AllIcons.Actions.Forward, cef::canGoForward, cef::goForward),
             Ui.action("Reload", AllIcons.Actions.Refresh, () -> true, cef::reload),

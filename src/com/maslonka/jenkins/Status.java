@@ -1,8 +1,6 @@
 package com.maslonka.jenkins;
 
-import com.intellij.icons.AllIcons;
-import com.intellij.ui.AnimatedIcon;
-import com.intellij.ui.JBColor;
+import com.intellij.openapi.util.IconLoader;
 
 import javax.swing.Icon;
 import java.awt.Color;
@@ -39,23 +37,28 @@ enum Status {
 
     Color color() {
         return switch (this) {
-            case SUCCESS -> new JBColor(0x5FB865, 0x57965C);
-            case UNSTABLE, WAITING -> new JBColor(0xE8A33D, 0xC29E4A);
-            case FAILED -> new JBColor(0xE55765, 0xDB5C5C);
-            case RUNNING -> new JBColor(0x4682FA, 0x548AF7);
-            case ABORTED, SKIPPED -> new JBColor(0xA8ADBD, 0x6F737A);
+            case SUCCESS -> Look.GREEN;
+            case UNSTABLE, WAITING -> Look.AMBER;
+            case FAILED -> Look.RED;
+            case RUNNING -> Look.ACCENT;
+            case ABORTED, SKIPPED -> Look.GRAY;
         };
     }
 
     Icon icon() {
         return switch (this) {
-            case RUNNING -> AnimatedIcon.Default.INSTANCE;
-            case WAITING -> AllIcons.Actions.Pause;
-            case SUCCESS -> AllIcons.RunConfigurations.TestPassed;
-            case UNSTABLE -> AllIcons.RunConfigurations.TestFailed;
-            case FAILED -> AllIcons.RunConfigurations.TestError;
-            case ABORTED -> AllIcons.RunConfigurations.TestTerminated;
-            case SKIPPED -> AllIcons.RunConfigurations.TestIgnored;
+            case RUNNING -> Look.RUNNING;
+            case WAITING -> icon("waiting");
+            case SUCCESS -> icon("success");
+            case UNSTABLE -> icon("unstable");
+            case FAILED -> icon("failed");
+            case ABORTED -> icon("aborted");
+            case SKIPPED -> icon("skipped");
         };
+    }
+
+    /** The same pictures as in Pipeline Desk for GitHub. */
+    static Icon icon(String name) {
+        return IconLoader.getIcon("/icons/status/" + name + ".svg", Status.class);
     }
 }

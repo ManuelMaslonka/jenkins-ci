@@ -100,7 +100,7 @@ public class JenkinsJsonTest {
 
     @Test
     public void formatsDurations() {
-        assertEquals("57 ms", Ui.duration(57));
-        assertEquals("3 m 38 s", Ui.duration(218_653));
+        assertEquals("57ms", Ui.duration(57));
+        assertEquals("3m 38s", Ui.duration(218_653));
     }
 }

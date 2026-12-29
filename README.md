@@ -18,25 +18,29 @@ You can do in the IDE exactly what your Jenkins account may do. A token is taken
 
 The **Pipeline Desk for Jenkins** tool window at the bottom reads from left to right:
 
-1. **Jobs**: choose a view at the top, then a job. Folders and multibranch projects open to their jobs and branches.
-   Start typing to search the jobs that are listed.
-2. **Builds** of the selected job, the newest one is selected.
-3. **The selected build** in tabs:
-   - **Stage View**: the last builds as rows and their stages as columns, with average times. A click selects the build,
+1. **Jobs** of a view, each with the state of its last build. The menu **···** chooses another view. Folders and multibranch projects
+   open to their jobs and branches. Type above the list to find a job.
+2. **Run history** of the selected job, the newest build is selected. Filter by branch and status. The branch comes from a parameter
+   of the build named like `branch`; without one the row says who started it.
+3. **The selected build**: its duration, finished stages and result, and in tabs
+   - **Timeline**: the stages of the build on a common time axis. A click (or → and ←) opens the steps, a double-click or
+     Enter opens the log. The end of the log is below.
+   - **Stages**: the last builds as rows and their stages as columns, with average times. A click selects the build,
      a double-click on a stage opens its log with a list of its steps; a click on a step jumps to it.
-   - **Timeline**: the stages of the build on a common time axis. The arrow (or → and ←) opens the steps, a double-click or
-     Enter opens the log.
-   - **Tests**: the failed tests with their messages.
-   - **Files**: the published reports (Playwright, Monocart, …), the artifacts and the other pages of the build. Reports and pages
+   - **Logs** of the stage or step selected in the timeline, or else of the whole build.
+   - **Artifacts**: the published reports (Playwright, Monocart, …), the artifacts and the other pages of the build. Reports and pages
      open in a tab, already logged in. Reports and artifacts can be downloaded.
+   - **Graph**: the stages as boxes, the ones that ran at the same time below each other. Jenkins only tells the times of the
+     stages, so the lines are drawn from those. A double-click or Enter opens the log.
+   - **Tests**: the failed tests with their messages.
    - **Info**: who started the build, its parameters and changes.
 
-The toolbar on the left:
+The toolbar at the top:
 
-- **Build…** starts the job with its parameters, **Build Again…** fills in those of the selected build. The started build is
+- **Run** starts the job with its parameters, **Rerun** fills in those of the selected build. The started build is
   followed: a notification says when it waits for input and how it ended.
-- **Stop Build**, **Show Log** of the whole build (or a double-click on the build), **Refresh**.
-- **Open Job Page** shows the page of Jenkins itself for everything else, such as Configure. The page of a build is in its context menu.
+- **Stop**, **Refresh**, and **Logs** of the whole build (or a double-click on the build).
+- **Open in browser** shows the selected build in Jenkins. The page of the job, for everything else such as Configure, is in the menu **···**.
 
 A pipeline that waits for input shows a yellow bar with **Answer…** and **Abort**. A running log is followed.
 
