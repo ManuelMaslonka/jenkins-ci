@@ -20,17 +20,32 @@ public class JenkinsJsonTest {
     public void readsJobsWithTheBranchesOfAMultibranchProject() {
         List<JobItem> jobs = JenkinsJson.jobs(json("""
             {"jobs":[
-              {"name":"app","fullName":"app","jobs":[{"name":"feature%2Fx","fullName":"app/feature%2Fx","lastBuild":{"number":3,"result":"FAILURE","building":false,"timestamp":5}}]},
+              {"_class":"org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject","name":"app","fullName":"app","jobs":[{"name":"feature%2Fx","fullName":"app/feature%2Fx","lastBuild":{"number":3,"result":"FAILURE","building":false,"timestamp":5}}]},
               {"name":"new","fullName":"new","lastBuild":null},
               {"name":"busy","fullName":"busy","lastBuild":{"number":1,"result":"UNSTABLE","building":true,"timestamp":5}}]}"""));
         JobItem branch = jobs.get(0).children().getFirst();
         assertEquals("feature/x", branch.name());
+        assertEquals(Kind.BRANCH, branch.kind());
+        assertEquals(Kind.BUILD, jobs.get(0).kind());
         assertEquals("/job/app/job/feature%252Fx", Urls.job(branch.path()));
         assertEquals(Status.FAILED, branch.last().status());
         assertNull(jobs.get(1).children());
         assertNull(jobs.get(1).last());
         // Jenkins sets the result while the build still runs.
         assertEquals(Status.RUNNING, jobs.get(2).last().status());
+    }
+
+    @Test
+    public void readsFromTheNameWhatAJobIsFor() {
+        assertEquals(Kind.BUILD, Kind.of("shop_gui_build"));
+        assertEquals(Kind.DEPLOY, Kind.of("shop_manual_deploy_at"));
+        assertEquals(Kind.RELEASE, Kind.of("shop_gui_RELEASE_SYNC"));
+        assertEquals(Kind.TEST, Kind.of("shop-crm_qa_periodic_e2e_integration_CRM"));
+        assertEquals(Kind.DEPLOY, Kind.of("ShopDeployProd"));
+        assertEquals("only whole words count", Kind.OTHER, Kind.of("latest_rebuilding"));
+        assertEquals(Kind.OTHER, Kind.of("shop_restart_microservices"));
+        assertEquals(Kind.FOLDER, JenkinsJson.jobs(json("""
+            {"jobs":[{"_class":"com.cloudbees.hudson.plugins.folder.Folder","name":"team","jobs":[]}]}""")).getFirst().kind());
     }
 
     @Test

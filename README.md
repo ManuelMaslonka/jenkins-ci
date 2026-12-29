@@ -19,7 +19,8 @@ You can do in the IDE exactly what your Jenkins account may do. A token is taken
 The **Pipeline Desk for Jenkins** tool window at the bottom reads from left to right:
 
 1. **Jobs** of a view, each with the state of its last build. The menu **···** chooses another view. Folders and multibranch projects
-   open to their jobs and branches. Type above the list to find a job.
+   open to their jobs and branches. Type above the list to find a job. Jobs are grouped by what they are for, which is read from
+   words in their name, such as `build`, `deploy`, `release` or `qa`. When all of them are of one kind, there are no groups.
 2. **Run history** of the selected job, the newest build is selected. Filter by branch and status. The branch comes from a parameter
    of the build named like `branch`; without one the row says who started it.
 3. **The selected build**: its duration, finished stages and result, and in tabs
