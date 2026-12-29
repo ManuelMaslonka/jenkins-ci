@@ -70,7 +70,7 @@ final class LogPanel extends SimpleToolWindowPanel implements Disposable {
         settings.setCaretRowShown(true);
         settings.setAdditionalLinesCount(0);
         editor.setBorder(JBUI.Borders.empty());
-        setToolbar(Ui.toolbar(this, new DefaultActionGroup(
+        setToolbar(Ui.toolbar(this, false, new DefaultActionGroup(
             Ui.action("Refresh", AllIcons.Actions.Refresh, () -> true, this::load),
             Ui.action("Previous Error", AllIcons.Actions.PreviousOccurence, () -> !errors.isEmpty(), () -> showError(false)),
             Ui.action("Next Error", AllIcons.Actions.NextOccurence, () -> !errors.isEmpty(), () -> showError(true)),

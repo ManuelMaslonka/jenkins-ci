@@ -1,22 +1,14 @@
 package com.maslonka.jenkins;
 
-import com.intellij.openapi.util.text.StringUtil;
 import com.intellij.ui.AnimatedIcon;
-import com.intellij.ui.ColoredTableCellRenderer;
-import com.intellij.ui.JBColor;
-import com.intellij.ui.RowIcon;
-import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.ui.table.TableView;
 import com.intellij.util.ui.ColumnInfo;
-import com.intellij.util.ui.EmptyIcon;
 import com.intellij.util.ui.GraphicsUtil;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.ListTableModel;
 import com.intellij.util.ui.UIUtil;
-import org.jetbrains.annotations.NotNull;
 
 import javax.swing.AbstractAction;
-import javax.swing.Icon;
 import javax.swing.JComponent;
 import javax.swing.JTable;
 import javax.swing.KeyStroke;
@@ -48,6 +40,10 @@ final class Timeline {
     private final Set<String> open = new HashSet<>();
     private final Map<String, List<Stage>> steps = new HashMap<>();
     private final BarRenderer bar = new BarRenderer();
+    private final Cell cell = new Cell();
+    private final TableCellRenderer names = (_, _, selected, _, index, _) -> name(model().getItem(index), selected);
+    private final TableCellRenderer times = (table, value, selected, _, _, _) ->
+        cell.start((JComponent) table, selected).toRight().add(String.valueOf(value), Look.GRAY, JBUI.Fonts.smallFont()).done(null);
     private final ListTableModel<Row> model = new ListTableModel<>(
         new ColumnInfo<Row, String>("Stage") {
             @Override
@@ -57,7 +53,7 @@ final class Timeline {
 
             @Override
             public TableCellRenderer getRenderer(Row row) {
-                return new NameRenderer(row);
+                return names;
             }
         },
         new ColumnInfo<Row, String>("Timeline") {
@@ -72,11 +68,16 @@ final class Timeline {
                 return bar;
             }
         },
-        new ColumnInfo<Row, String>("Duration") {
+        new ColumnInfo<Row, String>("Time") {
             @Override
             public String valueOf(Row row) {
                 Stage stage = row.stage();
                 return stage == null || stage.status() == Status.SKIPPED ? "" : Ui.duration(stage.end(System.currentTimeMillis()) - stage.started());
+            }
+
+            @Override
+            public TableCellRenderer getRenderer(Row row) {
+                return times;
             }
         }
     );
@@ -91,23 +92,33 @@ final class Timeline {
     Timeline(Consumer<Stage> load) {
         this.load = load;
         table.getSelectionModel().setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setShowGrid(false);
         table.getAccessibleContext().setAccessibleName("Stages");
         table.putClientProperty(AnimatedIcon.ANIMATION_IN_RENDERER_ALLOWED, true);
-        table.getColumnModel().getColumn(0).setPreferredWidth(JBUI.scale(240));
-        table.getColumnModel().getColumn(1).setPreferredWidth(JBUI.scale(360));
+        table.getColumnModel().getColumn(0).setPreferredWidth(JBUI.scale(210));
+        table.getColumnModel().getColumn(1).setPreferredWidth(JBUI.scale(400));
+        table.getColumnModel().getColumn(1).setHeaderRenderer(new AxisHeader());
+        FlatHeader.install(table, 4, true);
         TableColumn duration = table.getColumnModel().getColumn(2);
-        duration.setPreferredWidth(JBUI.scale(90));
+        duration.setPreferredWidth(JBUI.scale(80));
         duration.setMinWidth(JBUI.scale(70));
-        duration.setMaxWidth(JBUI.scale(130));
+        duration.setMaxWidth(JBUI.scale(90));
         table.addMouseListener(new MouseAdapter() {
+            private Stage pressed;
+
+            private Stage at(MouseEvent e) {
+                int index = table.rowAtPoint(e.getPoint());
+                return index < 0 || model.getItem(index).owner() != null ? null : model.getItem(index).stage();
+            }
+
             @Override
             public void mousePressed(MouseEvent e) {
-                int index = table.rowAtPoint(e.getPoint());
-                if (index < 0 || e.getButton() != MouseEvent.BUTTON1 || table.columnAtPoint(e.getPoint()) != 0) return;
-                Row row = model.getItem(index);
-                boolean arrow = e.getX() < UIUtil.getTreeCollapsedIcon().getIconWidth() + JBUI.scale(6);
-                if (arrow && row.stage() != null && row.owner() == null) toggle(row.stage(), !open.contains(row.stage().id()));
+                pressed = e.getButton() != MouseEvent.BUTTON1 || e.isPopupTrigger() || e.getClickCount() > 1 ? null : at(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                Stage stage = at(e);
+                if (stage != null && pressed != null && stage.id().equals(pressed.id())) toggle(stage, !open.contains(stage.id()));
             }
         });
         key(KeyEvent.VK_RIGHT, "openSteps", true);
@@ -123,6 +134,10 @@ final class Timeline {
                 if (row != null) toggle(row.owner() == null ? row.stage() : row.owner(), expand);
             }
         });
+    }
+
+    private ListTableModel<Row> model() {
+        return model;
     }
 
     /** The selected stage or step, null when there is none. */
@@ -184,6 +199,8 @@ final class Timeline {
             else for (Stage step : found) rows.add(new Row(step, stage, ""));
         }
         model.setItems(rows);
+        // The table forgets them with its rows.
+        for (int i = 0; i < rows.size(); i++) table.setRowHeight(i, JBUI.scale(rows.get(i).owner() == null ? 34 : 28));
         for (int i = 0; id != null && i < rows.size(); i++) {
             Row row = rows.get(i);
             boolean same = row.stage() != null && row.stage().id().equals(id) && Objects.equals(row.owner() == null ? null : row.owner().id(), owner);
@@ -191,31 +208,15 @@ final class Timeline {
         }
     }
 
-    private final class NameRenderer extends ColoredTableCellRenderer {
-        private final Row row;
-
-        NameRenderer(Row row) {
-            this.row = row;
-        }
-
-        @Override
-        protected void customizeCellRenderer(@NotNull JTable table, Object value, boolean selected, boolean hasFocus, int index, int column) {
-            Stage stage = row.stage();
-            boolean gray = stage == null || stage.status() == Status.SKIPPED;
-            Icon collapsed = UIUtil.getTreeCollapsedIcon();
-            Icon none = EmptyIcon.create(collapsed);
-            List<Icon> icons = new ArrayList<>();
-            if (row.owner() != null) icons.add(none);
-            icons.add(row.owner() != null || gray ? none : open.contains(stage.id()) ? UIUtil.getTreeExpandedIcon() : collapsed);
-            if (stage != null) icons.add(stage.status().icon());
-            RowIcon icon = new RowIcon(icons.size(), com.intellij.ui.icons.RowIcon.Alignment.CENTER);
-            for (int i = 0; i < icons.size(); i++) icon.setIcon(icons.get(i), i);
-            setIcon(icon);
-            // Extends the selection under the icon.
-            setFocusBorderAroundIcon(true);
-            append(String.valueOf(value), gray ? SimpleTextAttributes.GRAYED_ATTRIBUTES : SimpleTextAttributes.REGULAR_ATTRIBUTES);
-            setToolTipText(stage == null ? null : stage.status().text + ": " + StringUtil.escapeXmlEntities(stage.title()));
-        }
+    private Cell name(Row row, boolean selected) {
+        Stage stage = row.stage();
+        String text = stage == null ? row.note() : stage.title();
+        cell.start(table, selected).left(row.owner() == null ? 4 : 30).front(stage == null ? null : stage.status().icon());
+        if (stage == null || stage.status() == Status.SKIPPED) return cell.gray(text).done(null);
+        cell.plain(text);
+        // A stage says behind its name that it opens.
+        if (row.owner() == null) cell.after(open.contains(stage.id()) ? UIUtil.getTreeExpandedIcon() : UIUtil.getTreeCollapsedIcon());
+        return cell.done(Ui.html(stage.status().text + ": " + text));
     }
 
     private final class BarRenderer extends JComponent implements TableCellRenderer {
@@ -223,7 +224,7 @@ final class Timeline {
 
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean hasFocus, int row, int column) {
-            setBackground(selected ? UIUtil.getTableSelectionBackground(table.hasFocus()) : table.getBackground());
+            setBackground(selected ? Look.SELECTED : table.getBackground());
             return this;
         }
 
@@ -233,14 +234,14 @@ final class Timeline {
             int height = getHeight();
             g.setColor(getBackground());
             g.fillRect(0, 0, width, height);
-            g.setColor(JBColor.border());
+            g.setColor(Look.LINE);
             for (int quarter = 0; quarter < 4; quarter++) g.fillRect(width * quarter / 4, 0, 1, height);
             if (stage == null || stage.status() == Status.SKIPPED) return;
             double scale = (double) width / Math.max(1, end - start);
             // A stage of a few milliseconds still has to be visible.
             int size = Math.max(JBUI.scale(3), (int) ((stage.end(System.currentTimeMillis()) - stage.started()) * scale));
             int from = Math.max(0, Math.min((int) ((stage.started() - start) * scale), width - size));
-            int thickness = Math.min(JBUI.scale(10), height);
+            int thickness = Math.min(JBUI.scale(8), height);
             Graphics2D paint = (Graphics2D) g.create();
             try {
                 GraphicsUtil.setupAAPainting(paint);
